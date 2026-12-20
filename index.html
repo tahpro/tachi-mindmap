@@ -25,8 +25,22 @@
   #stage.dragging { cursor: grabbing; }
   #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
   #links { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
-  .node { position: absolute; transform: translate(-50%, -50%); max-width: 210px; min-width: 70px; padding: 8px 14px; border-radius: 999px; background: #fff; border: 2px solid #b9c6e4; font-size: 14px; line-height: 1.35; text-align: center; cursor: pointer; user-select: none; word-break: break-word; box-shadow: 0 2px 8px rgba(20,30,60,.08); }
-  .node.root { font-size: 18px; font-weight: 800; padding: 14px 26px; color: #fff; border-color: transparent; }
+  .node { position: absolute; transform: translate(-50%, -50%); width: max-content; max-width: 210px; min-width: 76px; padding: 8px 14px; border-radius: 999px; background: #fff; border: 2px solid #b9c6e4; font-size: 14px; line-height: 1.35; text-align: center; cursor: grab; user-select: none; overflow-wrap: break-word; box-shadow: 0 2px 8px rgba(20,30,60,.08); touch-action: none; }
+  .node:active { cursor: grabbing; }
+  .node.root { font-size: 18px; font-weight: 800; padding: 14px 26px; color: #fff; border-color: transparent; min-width: 124px; }
+  .node.shape-pill { border-radius: 999px; }
+  .node.shape-rounded { border-radius: 14px; }
+  .node.shape-rect { border-radius: 3px; }
+  .node.shape-ellipse { border-radius: 50%; padding: 16px 24px; }
+  .node.shape-diamond { border-radius: 6px; padding: 20px 30px; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); border: none; }
+  .shapes { display: flex; gap: 4px; align-items: center; }
+  .shape-btn { width: 30px; height: 26px; padding: 0; display: grid; place-items: center; }
+  .shape-btn i { display: block; width: 17px; height: 12px; border: 2px solid #2545a8; background: #eef2fd; }
+  .shape-btn[data-shape="pill"] i { border-radius: 999px; }
+  .shape-btn[data-shape="rounded"] i { border-radius: 5px; }
+  .shape-btn[data-shape="rect"] i { border-radius: 1px; }
+  .shape-btn[data-shape="ellipse"] i { border-radius: 50%; height: 15px; }
+  .shape-btn[data-shape="diamond"] i { width: 14px; height: 14px; transform: rotate(45deg); border-radius: 2px; }
   .node.selected { outline: 3px solid #ffb020; outline-offset: 2px; }
   .node .badge { position: absolute; right: -10px; top: -10px; background: #2545a8; color: #fff; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 1px 7px; }
   .node textarea { font: inherit; width: 170px; border: none; outline: none; resize: none; text-align: center; background: transparent; color: inherit; }
@@ -50,6 +64,14 @@
   <button id="btnDeleteNode" class="danger">Xóa nút</button>
   <button id="btnCollapse">Gập / Mở</button>
   <div class="palette" id="palette" title="Màu nhánh"></div>
+  <div class="shapes" id="shapes" title="Hình của nút đang chọn">
+    <button class="shape-btn" data-shape="pill" title="Hình viên thuốc"><i></i></button>
+    <button class="shape-btn" data-shape="rounded" title="Hình bo góc"><i></i></button>
+    <button class="shape-btn" data-shape="rect" title="Hình chữ nhật"><i></i></button>
+    <button class="shape-btn" data-shape="ellipse" title="Hình elip"><i></i></button>
+    <button class="shape-btn" data-shape="diamond" title="Hình thoi"><i></i></button>
+  </div>
+  <button id="btnAutoLayout" title="Xóa vị trí kéo tay, xếp lại tự động">Xếp lại tự động</button>
   <div class="sep"></div>
   <button id="btnUndo">Hoàn tác</button>
   <button id="btnFit">Vừa màn hình</button>
@@ -66,7 +88,7 @@
     <svg id="links"></svg>
     <div id="nodes"></div>
   </div>
-  <div id="hint">Bấm nút để chọn - Nhấp đúp để sửa chữ - Tab: thêm nút con - Enter: thêm nút ngang - Kéo nền để di chuyển, lăn chuột để phóng to. Dữ liệu tự lưu trên trình duyệt này, dùng Xuất dữ liệu để sao lưu.</div>
+  <div id="hint">Bấm nút để chọn rồi chọn màu và hình ô chữ - Nắm nút kéo thả tới vị trí tùy ý, cả nhánh đi theo - Nhấp đúp để sửa chữ - Tab: thêm nút con - Enter: thêm nút ngang - Kéo nền để di chuyển, lăn chuột để phóng to.</div>
 </div>
 <div id="toast"></div>
 
@@ -76,7 +98,7 @@ var LS_KEY = "tachi-mindmap-v1";
 var COLORS = ["#2545a8", "#e2603f", "#1d9e75", "#8b5cf6", "#e91e8c", "#f59e0b", "#0ea5b7", "#64748b"];
 var uidCounter = Date.now();
 function uid() { return "n" + (++uidCounter).toString(36) + Math.random().toString(36).slice(2, 6); }
-function newNode(text, color) { return { id: uid(), text: text || "Ý mới", color: color || null, collapsed: false, side: null, children: [] }; }
+function newNode(text, color) { return { id: uid(), text: text || "Ý mới", color: color || null, shape: "pill", manualX: 0, manualY: 0, collapsed: false, side: null, children: [] }; }
 function newMap(name) { var r = newNode("SMC", COLORS[0]); return { id: uid(), name: name || "Sơ đồ SMC", root: r, updatedAt: Date.now() }; }
 
 var state = load() || { maps: [newMap()], activeId: null };
@@ -133,7 +155,7 @@ function nodeHeight(node, isRoot) {
 function layout() {
   positions = {};
   var root = activeMap().root;
-  positions[root.id] = { x: 0, y: 0, node: root, parent: null, color: effectiveColor(root), isRoot: true };
+  positions[root.id] = { x: root.manualX || 0, y: root.manualY || 0, node: root, parent: null, color: effectiveColor(root), isRoot: true };
   var right = [], left = [];
   if (root.collapsed) return;
   root.children.forEach(function (c, i) {
@@ -154,26 +176,28 @@ function layoutSide(list, dir, root) {
   var total = 0;
   list.forEach(function (c) { total += subtreeHeight(c); });
   var top = -total / 2;
-  list.forEach(function (c) { top += place(c, root, dir, 1, top, effectiveColor(root)); });
+  list.forEach(function (c) { top += place(c, root, dir, 1, top, effectiveColor(root), root.manualX || 0, root.manualY || 0); });
 }
-function place(node, parent, dir, depth, top, inheritedColor) {
+function place(node, parent, dir, depth, top, inheritedColor, offX, offY) {
+  offX = (offX || 0) + (node.manualX || 0);
+  offY = (offY || 0) + (node.manualY || 0);
   var h = subtreeHeight(node);
   var color = effectiveColor(node, inheritedColor);
-  var y;
+  var baseY;
   if (node.collapsed || !node.children.length) {
-    y = top + h / 2;
+    baseY = top + h / 2;
   } else {
     var childTop = top, firstY = null, lastY = null;
     node.children.forEach(function (c) {
-      var ch = place(c, node, dir, depth + 1, childTop, color);
-      var cy = positions[c.id].y;
+      var ch = place(c, node, dir, depth + 1, childTop, color, offX, offY);
+      var cy = positions[c.id].baseY;
       if (firstY === null) firstY = cy;
       lastY = cy;
       childTop += ch;
     });
-    y = (firstY + lastY) / 2;
+    baseY = (firstY + lastY) / 2;
   }
-  positions[node.id] = { x: dir * depth * LEVEL_GAP, y: y, node: node, parent: parent, color: color, isRoot: false };
+  positions[node.id] = { x: dir * depth * LEVEL_GAP + offX, y: baseY + offY, baseY: baseY, node: node, parent: parent, color: color, isRoot: false };
   return h;
 }
 
@@ -206,11 +230,12 @@ function render() {
   Object.keys(positions).forEach(function (id) {
     var p = positions[id], n = p.node;
     var style = "left:" + p.x + "px;top:" + p.y + "px;";
-    if (p.isRoot) style += "background:" + p.color + ";";
+    var shape = n.shape || "pill";
+    if (p.isRoot || shape === "diamond") style += "background:" + p.color + ";color:#fff;";
     else style += "border-color:" + p.color + ";";
     var badge = "";
     if (n.collapsed && n.children.length) badge = '<span class="badge">+' + (countNodes(n) - 1) + "</span>";
-    html += '<div class="node' + (p.isRoot ? " root" : "") + (id === selectedId ? " selected" : "") + '" data-id="' + id + '" style="' + style + '">' +
+    html += '<div class="node shape-' + shape + (p.isRoot ? " root" : "") + (id === selectedId ? " selected" : "") + '" data-id="' + id + '" style="' + style + '">' +
       escapeHtml(n.text).replace(/\n/g, "<br>") + badge + "</div>";
   });
   nodesDiv.innerHTML = html;
@@ -318,6 +343,18 @@ function setColor(color) {
   f.node.color = color;
   save(); render();
 }
+function setShape(shape) {
+  var f = findNode(selectedId); if (!f.node) return;
+  snapshot();
+  f.node.shape = shape;
+  save(); render();
+}
+function autoLayout() {
+  snapshot();
+  walk(activeMap().root, null, function (n) { n.manualX = 0; n.manualY = 0; });
+  save(); render(); fit();
+  toast("Đã xếp lại tự động");
+}
 function undo() {
   if (!undoStack.length) { toast("Không còn gì để hoàn tác"); return; }
   state = JSON.parse(undoStack.pop());
@@ -389,15 +426,22 @@ function exportPng() {
   ids.forEach(function (id) {
     var p = positions[id], n = p.node;
     ctx.font = (p.isRoot ? "800 18px" : "14px") + ' "Segoe UI", sans-serif';
-    var w = Math.min(210, Math.max(80, ctx.measureText(n.text).width + 34));
-    var h = nodeHeight(n, p.isRoot);
-    var x = p.x - w / 2, y = p.y - h / 2, r = h / 2;
+    var w = Math.min(210, Math.max(p.isRoot ? 124 : 80, ctx.measureText(n.text).width + 34));
+    var h = nodeHeight(n, p.isRoot) + ((n.shape === "ellipse" || n.shape === "diamond") ? 22 : 0);
+    var x = p.x - w / 2, y = p.y - h / 2;
+    var r = n.shape === "rect" ? 3 : n.shape === "rounded" ? 14 : h / 2;
     ctx.beginPath();
-    ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
-    ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
-    ctx.fillStyle = p.isRoot ? p.color : "#ffffff"; ctx.fill();
+    if (n.shape === "diamond") {
+      ctx.moveTo(p.x, y); ctx.lineTo(x + w, p.y); ctx.lineTo(p.x, y + h); ctx.lineTo(x, p.y); ctx.closePath();
+    } else if (n.shape === "ellipse") {
+      ctx.ellipse(p.x, p.y, w / 2, h / 2, 0, 0, Math.PI * 2);
+    } else {
+      ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+    }
+    ctx.fillStyle = (p.isRoot || n.shape === "diamond") ? p.color : "#ffffff"; ctx.fill();
     ctx.strokeStyle = p.color; ctx.lineWidth = 2; ctx.stroke();
-    ctx.fillStyle = p.isRoot ? "#ffffff" : "#1c2333";
+    ctx.fillStyle = (p.isRoot || n.shape === "diamond") ? "#ffffff" : "#1c2333";
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
     wrapText(ctx, n.text, p.x, p.y, w - 24, 18);
   });
@@ -426,6 +470,10 @@ COLORS.forEach(function (c) {
   b.addEventListener("click", function () { setColor(c); });
   palette.appendChild(b);
 });
+document.querySelectorAll(".shape-btn").forEach(function (b) {
+  b.addEventListener("click", function () { setShape(b.dataset.shape); });
+});
+document.getElementById("btnAutoLayout").addEventListener("click", autoLayout);
 document.getElementById("btnAddChild").addEventListener("click", addChild);
 document.getElementById("btnAddSibling").addEventListener("click", addSibling);
 document.getElementById("btnEdit").addEventListener("click", function () { startEdit(selectedId); });
@@ -478,6 +526,39 @@ nodesDiv.addEventListener("click", function (e) {
 nodesDiv.addEventListener("dblclick", function (e) {
   var el = e.target.closest(".node");
   if (el) startEdit(el.dataset.id);
+});
+var nodeDrag = null;
+nodesDiv.addEventListener("pointerdown", function (e) {
+  var el = e.target.closest(".node");
+  if (!el || editingId) return;
+  var f = findNode(el.dataset.id);
+  if (!f.node) return;
+  selectedId = el.dataset.id;
+  nodeDrag = {
+    id: el.dataset.id, startX: e.clientX, startY: e.clientY,
+    manualX: f.node.manualX || 0, manualY: f.node.manualY || 0,
+    moved: false, snapshotDone: false
+  };
+  e.preventDefault();
+});
+window.addEventListener("pointermove", function (e) {
+  if (!nodeDrag) return;
+  var dx = (e.clientX - nodeDrag.startX) / view.scale;
+  var dy = (e.clientY - nodeDrag.startY) / view.scale;
+  if (!nodeDrag.moved && Math.hypot(e.clientX - nodeDrag.startX, e.clientY - nodeDrag.startY) < 4) return;
+  if (!nodeDrag.snapshotDone) { snapshot(); nodeDrag.snapshotDone = true; }
+  nodeDrag.moved = true;
+  var f = findNode(nodeDrag.id);
+  if (!f.node) return;
+  f.node.manualX = nodeDrag.manualX + dx;
+  f.node.manualY = nodeDrag.manualY + dy;
+  render();
+});
+window.addEventListener("pointerup", function () {
+  if (!nodeDrag) return;
+  if (nodeDrag.moved) { save(); render(); }
+  else render();
+  nodeDrag = null;
 });
 document.addEventListener("keydown", function (e) {
   if (editingId || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
