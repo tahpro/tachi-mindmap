@@ -44,6 +44,8 @@
   .node.selected { outline: 3px solid #ffb020; outline-offset: 2px; }
   .node .badge { position: absolute; right: -10px; top: -10px; background: #2545a8; color: #fff; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 1px 7px; }
   .node textarea { font: inherit; width: 170px; border: none; outline: none; resize: none; text-align: center; background: transparent; color: inherit; }
+  .add-btn { position: absolute; transform: translate(-50%, -50%); width: 22px; height: 22px; border-radius: 50%; background: #fff; border: 2px solid #2545a8; color: #2545a8; font-size: 16px; font-weight: 800; line-height: 1; display: grid; place-items: center; cursor: pointer; padding: 0; z-index: 3; box-shadow: 0 1px 5px rgba(20,30,60,.18); touch-action: none; }
+  .add-btn:hover { background: #2545a8; color: #fff; transform: translate(-50%, -50%) scale(1.18); }
   #hint { position: absolute; left: 10px; bottom: 10px; background: rgba(255,255,255,.92); border: 1px solid #e2e7f2; border-radius: 10px; padding: 7px 11px; font-size: 12px; color: #55617d; max-width: min(92vw, 520px); }
   #toast { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%) translateY(20px); background: #1c2333; color: #fff; padding: 10px 18px; border-radius: 999px; font-size: 13px; opacity: 0; pointer-events: none; transition: .25s; z-index: 50; max-width: 92vw; text-align: center; }
   #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
@@ -88,7 +90,7 @@
     <svg id="links"></svg>
     <div id="nodes"></div>
   </div>
-  <div id="hint">Bấm nút để chọn rồi chọn màu và hình ô chữ - Nắm nút kéo thả tới vị trí tùy ý, cả nhánh đi theo - Nhấp đúp để sửa chữ - Tab: thêm nút con - Enter: thêm nút ngang - Kéo nền để di chuyển, lăn chuột để phóng to.</div>
+  <div id="hint">Bấm dấu + dưới mỗi ý để tạo nhanh ý con - Bấm nút để chọn rồi chọn màu và hình ô chữ - Nắm nút kéo thả tới vị trí tùy ý, cả nhánh đi theo - Nhấp đúp để sửa chữ - Tab: thêm nút con - Enter: thêm nút ngang - Kéo nền để di chuyển, lăn chuột để phóng to.</div>
 </div>
 <div id="toast"></div>
 
@@ -155,7 +157,7 @@ function nodeHeight(node, isRoot) {
 function layout() {
   positions = {};
   var root = activeMap().root;
-  positions[root.id] = { x: root.manualX || 0, y: root.manualY || 0, node: root, parent: null, color: effectiveColor(root), isRoot: true };
+  positions[root.id] = { x: root.manualX || 0, y: root.manualY || 0, node: root, parent: null, color: effectiveColor(root), isRoot: true, dir: 0 };
   var right = [], left = [];
   if (root.collapsed) return;
   root.children.forEach(function (c, i) {
@@ -197,7 +199,7 @@ function place(node, parent, dir, depth, top, inheritedColor, offX, offY) {
     });
     baseY = (firstY + lastY) / 2;
   }
-  positions[node.id] = { x: dir * depth * LEVEL_GAP + offX, y: baseY + offY, baseY: baseY, node: node, parent: parent, color: color, isRoot: false };
+  positions[node.id] = { x: dir * depth * LEVEL_GAP + offX, y: baseY + offY, baseY: baseY, node: node, parent: parent, color: color, isRoot: false, dir: dir };
   return h;
 }
 
@@ -237,6 +239,10 @@ function render() {
     if (n.collapsed && n.children.length) badge = '<span class="badge">+' + (countNodes(n) - 1) + "</span>";
     html += '<div class="node shape-' + shape + (p.isRoot ? " root" : "") + (id === selectedId ? " selected" : "") + '" data-id="' + id + '" style="' + style + '">' +
       escapeHtml(n.text).replace(/\n/g, "<br>") + badge + "</div>";
+    if (id !== editingId) {
+      var halfH = (nodeHeight(n, p.isRoot) + ((shape === "ellipse" || shape === "diamond") ? 22 : 0)) / 2;
+      html += '<button class="add-btn" data-add="' + id + '" title="Thêm ý con" style="left:' + p.x + "px;top:" + (p.y + halfH + 14) + "px;border-color:" + p.color + ";color:" + p.color + '">+</button>';
+    }
   });
   nodesDiv.innerHTML = html;
   applyView();
@@ -272,15 +278,19 @@ function fit() {
 
 /* ---------- editing ---------- */
 function select(id) { selectedId = id; render(); }
-function addChild() {
-  var f = findNode(selectedId); if (!f.node) return;
+function addChild() { addChildTo(selectedId, null); }
+function addChildTo(parentId, side) {
+  var f = findNode(parentId); if (!f.node) return;
   snapshot();
   f.node.collapsed = false;
   var child = newNode("Ý mới", f.parent === null ? COLORS[(f.node.children.length) % COLORS.length] : null);
   if (f.parent === null) {
-    var rightCount = f.node.children.filter(function (c) { return c.side !== "left"; }).length;
-    var leftCount = f.node.children.length - rightCount;
-    child.side = rightCount <= leftCount ? "right" : "left";
+    if (side) child.side = side;
+    else {
+      var rightCount = f.node.children.filter(function (c) { return c.side !== "left"; }).length;
+      var leftCount = f.node.children.length - rightCount;
+      child.side = rightCount <= leftCount ? "right" : "left";
+    }
   }
   f.node.children.push(child);
   selectedId = child.id;
@@ -520,9 +530,14 @@ document.getElementById("btnDeleteMap").addEventListener("click", function () {
 });
 
 nodesDiv.addEventListener("click", function (e) {
+  var addBtn = e.target.closest(".add-btn");
+  if (addBtn) { e.stopPropagation(); addChildTo(addBtn.dataset.add, null); return; }
   var el = e.target.closest(".node");
   if (el && editingId !== el.dataset.id) select(el.dataset.id);
 });
+nodesDiv.addEventListener("pointerdown", function (e) {
+  if (e.target.closest(".add-btn")) e.stopPropagation();
+}, true);
 nodesDiv.addEventListener("dblclick", function (e) {
   var el = e.target.closest(".node");
   if (el) startEdit(el.dataset.id);
