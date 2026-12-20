@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>TACHI Mindmap - Sơ đồ tư duy</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; overflow: hidden; }
+  body { font-family: "Be Vietnam Pro", "Segoe UI", system-ui, -apple-system, sans-serif; background: #f4f6fb; color: #1c2333; display: flex; flex-direction: column; }
+  header { background: #ffffff; border-bottom: 1px solid #e2e7f2; padding: 8px 10px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; z-index: 10; box-shadow: 0 1px 6px rgba(20,30,60,.06); }
+  .brand { font-weight: 800; font-size: 16px; color: #2545a8; margin-right: 4px; white-space: nowrap; }
+  .brand span { color: #e2603f; }
+  button, select { font: inherit; font-size: 13px; border: 1px solid #cfd8ec; background: #fff; color: #1c2333; border-radius: 8px; padding: 6px 10px; cursor: pointer; white-space: nowrap; }
+  button:hover { background: #eef2fd; }
+  button:active { transform: translateY(1px); }
+  button.primary { background: #2545a8; color: #fff; border-color: #2545a8; font-weight: 700; }
+  button.primary:hover { background: #1d3790; }
+  button.danger:hover { background: #fdecea; border-color: #f0b6ae; color: #b3261e; }
+  .sep { width: 1px; height: 22px; background: #e2e7f2; margin: 0 2px; }
+  .palette { display: flex; gap: 4px; align-items: center; }
+  .swatch { width: 20px; height: 20px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #c9d2e8; cursor: pointer; padding: 0; }
+  .swatch:hover { transform: scale(1.15); }
+  #stage { flex: 1; position: relative; overflow: hidden; touch-action: none; cursor: grab; background-image: radial-gradient(circle, #d7deef 1px, transparent 1px); background-size: 26px 26px; }
+  #stage.dragging { cursor: grabbing; }
+  #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  #links { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+  .node { position: absolute; transform: translate(-50%, -50%); max-width: 210px; min-width: 70px; padding: 8px 14px; border-radius: 999px; background: #fff; border: 2px solid #b9c6e4; font-size: 14px; line-height: 1.35; text-align: center; cursor: pointer; user-select: none; word-break: break-word; box-shadow: 0 2px 8px rgba(20,30,60,.08); }
+  .node.root { font-size: 18px; font-weight: 800; padding: 14px 26px; color: #fff; border-color: transparent; }
+  .node.selected { outline: 3px solid #ffb020; outline-offset: 2px; }
+  .node .badge { position: absolute; right: -10px; top: -10px; background: #2545a8; color: #fff; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 1px 7px; }
+  .node textarea { font: inherit; width: 170px; border: none; outline: none; resize: none; text-align: center; background: transparent; color: inherit; }
+  #hint { position: absolute; left: 10px; bottom: 10px; background: rgba(255,255,255,.92); border: 1px solid #e2e7f2; border-radius: 10px; padding: 7px 11px; font-size: 12px; color: #55617d; max-width: min(92vw, 520px); }
+  #toast { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%) translateY(20px); background: #1c2333; color: #fff; padding: 10px 18px; border-radius: 999px; font-size: 13px; opacity: 0; pointer-events: none; transition: .25s; z-index: 50; max-width: 92vw; text-align: center; }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  @media (max-width: 640px) { .brand { font-size: 14px; } button, select { font-size: 12px; padding: 6px 8px; } #hint { display: none; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">TACHI <span>Mindmap</span></div>
+  <select id="mapSelect" title="Chọn sơ đồ"></select>
+  <button id="btnNewMap">Sơ đồ mới</button>
+  <button id="btnRenameMap">Đổi tên</button>
+  <button id="btnDeleteMap" class="danger">Xóa sơ đồ</button>
+  <div class="sep"></div>
+  <button id="btnAddChild" class="primary">+ Nút con</button>
+  <button id="btnAddSibling">+ Nút ngang</button>
+  <button id="btnEdit">Sửa chữ</button>
+  <button id="btnDeleteNode" class="danger">Xóa nút</button>
+  <button id="btnCollapse">Gập / Mở</button>
+  <div class="palette" id="palette" title="Màu nhánh"></div>
+  <div class="sep"></div>
+  <button id="btnUndo">Hoàn tác</button>
+  <button id="btnFit">Vừa màn hình</button>
+  <button id="btnZoomOut">-</button>
+  <button id="btnZoomIn">+</button>
+  <div class="sep"></div>
+  <button id="btnExport">Xuất dữ liệu</button>
+  <button id="btnImport">Nhập dữ liệu</button>
+  <button id="btnPng">Xuất PNG</button>
+  <input type="file" id="fileInput" accept=".json,application/json" hidden>
+</header>
+<div id="stage">
+  <div id="world">
+    <svg id="links"></svg>
+    <div id="nodes"></div>
+  </div>
+  <div id="hint">Bấm nút để chọn - Nhấp đúp để sửa chữ - Tab: thêm nút con - Enter: thêm nút ngang - Kéo nền để di chuyển, lăn chuột để phóng to. Dữ liệu tự lưu trên trình duyệt này, dùng Xuất dữ liệu để sao lưu.</div>
+</div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+var LS_KEY = "tachi-mindmap-v1";
+var COLORS = ["#2545a8", "#e2603f", "#1d9e75", "#8b5cf6", "#e91e8c", "#f59e0b", "#0ea5b7", "#64748b"];
+var uidCounter = Date.now();
+function uid() { return "n" + (++uidCounter).toString(36) + Math.random().toString(36).slice(2, 6); }
+function newNode(text, color) { return { id: uid(), text: text || "Ý mới", color: color || null, collapsed: false, side: null, children: [] }; }
+function newMap(name) { var r = newNode("SMC", COLORS[0]); return { id: uid(), name: name || "Sơ đồ SMC", root: r, updatedAt: Date.now() }; }
+
+var state = load() || { maps: [newMap()], activeId: null };
+if (!state.activeId || !state.maps.some(function (m) { return m.id === state.activeId; })) state.activeId = state.maps[0].id;
+var selectedId = activeMap().root.id;
+var view = { x: 0, y: 0, scale: 1 };
+var undoStack = [];
+var positions = {};
+
+function activeMap() { return state.maps.find(function (m) { return m.id === state.activeId; }) || state.maps[0]; }
+function load() {
+  try {
+    var raw = localStorage.getItem(LS_KEY);
+    if (!raw) return null;
+    var data = JSON.parse(raw);
+    if (!data || !Array.isArray(data.maps) || !data.maps.length) return null;
+    return data;
+  } catch (e) { return null; }
+}
+function save() {
+  activeMap().updatedAt = Date.now();
+  try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch (e) { toast("Không lưu được, bộ nhớ trình duyệt đã đầy"); }
+}
+function snapshot() {
+  undoStack.push(JSON.stringify(state));
+  if (undoStack.length > 60) undoStack.shift();
+}
+function toast(msg) {
+  var t = document.getElementById("toast");
+  t.textContent = msg; t.classList.add("show");
+  clearTimeout(t._timer); t._timer = setTimeout(function () { t.classList.remove("show"); }, 2600);
+}
+
+/* ---------- tree helpers ---------- */
+function walk(node, parent, fn) {
+  fn(node, parent);
+  (node.children || []).forEach(function (c) { walk(c, node, fn); });
+}
+function findNode(id) {
+  var found = null, foundParent = null;
+  walk(activeMap().root, null, function (n, p) { if (n.id === id) { found = n; foundParent = p; } });
+  return { node: found, parent: foundParent };
+}
+function countNodes(node) { var c = 1; (node.children || []).forEach(function (ch) { c += countNodes(ch); }); return c; }
+function effectiveColor(node, inherited) { return node.color || inherited || COLORS[0]; }
+
+/* ---------- layout ---------- */
+var LEVEL_GAP = 235, ROW_GAP = 16;
+function nodeHeight(node, isRoot) {
+  var perLine = isRoot ? 16 : 22;
+  var lines = Math.max(1, Math.ceil((node.text || "").length / perLine));
+  return (isRoot ? 52 : 38) + (lines - 1) * 19;
+}
+function layout() {
+  positions = {};
+  var root = activeMap().root;
+  positions[root.id] = { x: 0, y: 0, node: root, parent: null, color: effectiveColor(root), isRoot: true };
+  var right = [], left = [];
+  if (root.collapsed) return;
+  root.children.forEach(function (c, i) {
+    if (!c.side) c.side = (i % 2 === 0) ? "right" : "left";
+    (c.side === "left" ? left : right).push(c);
+  });
+  layoutSide(right, 1, root);
+  layoutSide(left, -1, root);
+}
+function subtreeHeight(node) {
+  var h = nodeHeight(node, false);
+  if (node.collapsed || !node.children.length) return h + ROW_GAP;
+  var sum = 0;
+  node.children.forEach(function (c) { sum += subtreeHeight(c); });
+  return Math.max(h + ROW_GAP, sum);
+}
+function layoutSide(list, dir, root) {
+  var total = 0;
+  list.forEach(function (c) { total += subtreeHeight(c); });
+  var top = -total / 2;
+  list.forEach(function (c) { top += place(c, root, dir, 1, top, effectiveColor(root)); });
+}
+function place(node, parent, dir, depth, top, inheritedColor) {
+  var h = subtreeHeight(node);
+  var color = effectiveColor(node, inheritedColor);
+  var y;
+  if (node.collapsed || !node.children.length) {
+    y = top + h / 2;
+  } else {
+    var childTop = top, firstY = null, lastY = null;
+    node.children.forEach(function (c) {
+      var ch = place(c, node, dir, depth + 1, childTop, color);
+      var cy = positions[c.id].y;
+      if (firstY === null) firstY = cy;
+      lastY = cy;
+      childTop += ch;
+    });
+    y = (firstY + lastY) / 2;
+  }
+  positions[node.id] = { x: dir * depth * LEVEL_GAP, y: y, node: node, parent: parent, color: color, isRoot: false };
+  return h;
+}
+
+/* ---------- render ---------- */
+var stage = document.getElementById("stage");
+var world = document.getElementById("world");
+var linksSvg = document.getElementById("links");
+var nodesDiv = document.getElementById("nodes");
+var editingId = null;
+
+function applyView() {
+  world.style.transform = "translate(" + view.x + "px," + view.y + "px) scale(" + view.scale + ")";
+}
+function render() {
+  layout();
+  var root = activeMap().root;
+  var html = "", paths = "";
+  Object.keys(positions).forEach(function (id) {
+    var p = positions[id];
+    if (p.parent) {
+      var pp = positions[p.parent.id];
+      var dir = p.x >= pp.x ? 1 : -1;
+      var x1 = pp.x + dir * (p.parent === root ? 70 : 62), y1 = pp.y;
+      var x2 = p.x - dir * 62, y2 = p.y;
+      var mx = (x1 + x2) / 2;
+      paths += '<path d="M' + x1 + " " + y1 + " C" + mx + " " + y1 + "," + mx + " " + y2 + "," + x2 + " " + y2 + '" fill="none" stroke="' + p.color + '" stroke-width="' + (p.parent === root ? 3.5 : 2.2) + '" stroke-linecap="round" opacity="0.75"/>';
+    }
+  });
+  linksSvg.innerHTML = paths;
+  Object.keys(positions).forEach(function (id) {
+    var p = positions[id], n = p.node;
+    var style = "left:" + p.x + "px;top:" + p.y + "px;";
+    if (p.isRoot) style += "background:" + p.color + ";";
+    else style += "border-color:" + p.color + ";";
+    var badge = "";
+    if (n.collapsed && n.children.length) badge = '<span class="badge">+' + (countNodes(n) - 1) + "</span>";
+    html += '<div class="node' + (p.isRoot ? " root" : "") + (id === selectedId ? " selected" : "") + '" data-id="' + id + '" style="' + style + '">' +
+      escapeHtml(n.text).replace(/\n/g, "<br>") + badge + "</div>";
+  });
+  nodesDiv.innerHTML = html;
+  applyView();
+  renderMapSelect();
+}
+function escapeHtml(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+  });
+}
+function renderMapSelect() {
+  var sel = document.getElementById("mapSelect");
+  sel.innerHTML = state.maps.map(function (m) {
+    return '<option value="' + m.id + '"' + (m.id === state.activeId ? " selected" : "") + ">" + escapeHtml(m.name) + "</option>";
+  }).join("");
+}
+function fit() {
+  var ids = Object.keys(positions);
+  if (!ids.length) return;
+  var minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+  ids.forEach(function (id) {
+    var p = positions[id];
+    minX = Math.min(minX, p.x - 120); maxX = Math.max(maxX, p.x + 120);
+    minY = Math.min(minY, p.y - 50); maxY = Math.max(maxY, p.y + 50);
+  });
+  var w = stage.clientWidth, h = stage.clientHeight;
+  var scale = Math.min(w / (maxX - minX), h / (maxY - minY), 1.15);
+  view.scale = Math.max(0.2, scale);
+  view.x = w / 2 - ((minX + maxX) / 2) * view.scale;
+  view.y = h / 2 - ((minY + maxY) / 2) * view.scale;
+  applyView();
+}
+
+/* ---------- editing ---------- */
+function select(id) { selectedId = id; render(); }
+function addChild() {
+  var f = findNode(selectedId); if (!f.node) return;
+  snapshot();
+  f.node.collapsed = false;
+  var child = newNode("Ý mới", f.parent === null ? COLORS[(f.node.children.length) % COLORS.length] : null);
+  if (f.parent === null) {
+    var rightCount = f.node.children.filter(function (c) { return c.side !== "left"; }).length;
+    var leftCount = f.node.children.length - rightCount;
+    child.side = rightCount <= leftCount ? "right" : "left";
+  }
+  f.node.children.push(child);
+  selectedId = child.id;
+  save(); render(); startEdit(child.id);
+}
+function addSibling() {
+  var f = findNode(selectedId); if (!f.node) return;
+  if (!f.parent) { addChild(); return; }
+  snapshot();
+  var sib = newNode("Ý mới", f.parent.parent === undefined && false ? null : null);
+  if (f.parent === activeMap().root) { sib.color = COLORS[f.parent.children.length % COLORS.length]; sib.side = f.node.side; }
+  var idx = f.parent.children.indexOf(f.node);
+  f.parent.children.splice(idx + 1, 0, sib);
+  selectedId = sib.id;
+  save(); render(); startEdit(sib.id);
+}
+function deleteNode() {
+  var f = findNode(selectedId);
+  if (!f.node || !f.parent) { toast("Không xóa được nút trung tâm"); return; }
+  snapshot();
+  f.parent.children = f.parent.children.filter(function (c) { return c.id !== selectedId; });
+  selectedId = f.parent.id;
+  save(); render(); toast("Đã xóa nút, bấm Hoàn tác nếu xóa nhầm");
+}
+function toggleCollapse() {
+  var f = findNode(selectedId);
+  if (!f.node || !f.node.children.length) { toast("Nút này chưa có nhánh con"); return; }
+  snapshot();
+  f.node.collapsed = !f.node.collapsed;
+  save(); render();
+}
+function startEdit(id) {
+  editingId = id;
+  render();
+  var el = nodesDiv.querySelector('[data-id="' + id + '"]');
+  if (!el) return;
+  var f = findNode(id);
+  el.innerHTML = '<textarea rows="2">' + escapeHtml(f.node.text) + "</textarea>";
+  var ta = el.querySelector("textarea");
+  ta.focus(); ta.select();
+  ta.addEventListener("blur", function () { commitEdit(id, ta.value); });
+  ta.addEventListener("keydown", function (e) {
+    e.stopPropagation();
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ta.blur(); }
+    if (e.key === "Escape") { editingId = null; render(); }
+  });
+  ta.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
+}
+function commitEdit(id, value) {
+  if (editingId !== id) return;
+  editingId = null;
+  var f = findNode(id);
+  var text = (value || "").trim() || "Ý mới";
+  if (f.node && f.node.text !== text) { snapshot(); f.node.text = text; save(); }
+  render();
+}
+function setColor(color) {
+  var f = findNode(selectedId); if (!f.node) return;
+  snapshot();
+  f.node.color = color;
+  save(); render();
+}
+function undo() {
+  if (!undoStack.length) { toast("Không còn gì để hoàn tác"); return; }
+  state = JSON.parse(undoStack.pop());
+  if (!state.maps.some(function (m) { return m.id === state.activeId; })) state.activeId = state.maps[0].id;
+  selectedId = activeMap().root.id;
+  save(); render(); toast("Đã hoàn tác");
+}
+
+/* ---------- export / import ---------- */
+function exportData() {
+  var payload = { app: "tachi-mindmap", version: 1, exportedAt: new Date().toISOString(), maps: state.maps, activeId: state.activeId };
+  var blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  var a = document.createElement("a");
+  var d = new Date(), pad = function (n) { return String(n).padStart(2, "0"); };
+  a.href = URL.createObjectURL(blob);
+  a.download = "tachi-mindmap-" + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + "-" + pad(d.getHours()) + pad(d.getMinutes()) + ".json";
+  a.click();
+  setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+  toast("Đã xuất " + state.maps.length + " sơ đồ ra file JSON");
+}
+function validateNode(n) {
+  if (!n || typeof n !== "object" || typeof n.text !== "string" || !Array.isArray(n.children)) return false;
+  return n.children.every(validateNode);
+}
+function importData(file) {
+  var reader = new FileReader();
+  reader.onload = function () {
+    var data;
+    try { data = JSON.parse(reader.result); } catch (e) { toast("File không đúng định dạng JSON, dữ liệu hiện tại giữ nguyên"); return; }
+    var maps = Array.isArray(data) ? data : data.maps;
+    if (!Array.isArray(maps) || !maps.length || !maps.every(function (m) { return m && typeof m.name === "string" && validateNode(m.root); })) {
+      toast("File không phải dữ liệu sơ đồ tư duy hợp lệ, dữ liệu hiện tại giữ nguyên");
+      return;
+    }
+    var total = maps.reduce(function (s, m) { return s + countNodes(m.root); }, 0);
+    if (!confirm("Nhập " + maps.length + " sơ đồ (" + total + " nút) và ghi đè toàn bộ dữ liệu hiện tại?")) return;
+    snapshot();
+    maps.forEach(function (m) { if (!m.id) m.id = uid(); });
+    state = { maps: maps, activeId: maps[0].id };
+    selectedId = activeMap().root.id;
+    save(); render(); fit();
+    toast("Đã nhập dữ liệu thành công");
+  };
+  reader.readAsText(file);
+}
+function exportPng() {
+  layout();
+  var ids = Object.keys(positions);
+  var minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+  ids.forEach(function (id) { var p = positions[id]; minX = Math.min(minX, p.x - 130); maxX = Math.max(maxX, p.x + 130); minY = Math.min(minY, p.y - 60); maxY = Math.max(maxY, p.y + 60); });
+  var scale = 2, padPx = 30;
+  var canvas = document.createElement("canvas");
+  canvas.width = (maxX - minX + padPx * 2) * scale;
+  canvas.height = (maxY - minY + padPx * 2) * scale;
+  var ctx = canvas.getContext("2d");
+  ctx.scale(scale, scale);
+  ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.translate(padPx - minX, padPx - minY);
+  var root = activeMap().root;
+  ids.forEach(function (id) {
+    var p = positions[id];
+    if (!p.parent) return;
+    var pp = positions[p.parent.id], dir = p.x >= pp.x ? 1 : -1;
+    var x1 = pp.x + dir * 62, x2 = p.x - dir * 62, mx = (x1 + x2) / 2;
+    ctx.strokeStyle = p.color; ctx.lineWidth = p.parent === root ? 3.5 : 2.2; ctx.globalAlpha = 0.75;
+    ctx.beginPath(); ctx.moveTo(x1, pp.y); ctx.bezierCurveTo(mx, pp.y, mx, p.y, x2, p.y); ctx.stroke();
+    ctx.globalAlpha = 1;
+  });
+  ids.forEach(function (id) {
+    var p = positions[id], n = p.node;
+    ctx.font = (p.isRoot ? "800 18px" : "14px") + ' "Segoe UI", sans-serif';
+    var w = Math.min(210, Math.max(80, ctx.measureText(n.text).width + 34));
+    var h = nodeHeight(n, p.isRoot);
+    var x = p.x - w / 2, y = p.y - h / 2, r = h / 2;
+    ctx.beginPath();
+    ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+    ctx.fillStyle = p.isRoot ? p.color : "#ffffff"; ctx.fill();
+    ctx.strokeStyle = p.color; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = p.isRoot ? "#ffffff" : "#1c2333";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    wrapText(ctx, n.text, p.x, p.y, w - 24, 18);
+  });
+  var a = document.createElement("a");
+  a.href = canvas.toDataURL("image/png");
+  a.download = activeMap().name.replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-") + ".png";
+  a.click();
+  toast("Đã xuất ảnh PNG");
+}
+function wrapText(ctx, text, cx, cy, maxW, lh) {
+  var words = String(text).split(/\s+/), lines = [], line = "";
+  words.forEach(function (w) {
+    var test = line ? line + " " + w : w;
+    if (ctx.measureText(test).width > maxW && line) { lines.push(line); line = w; } else line = test;
+  });
+  if (line) lines.push(line);
+  var startY = cy - (lines.length - 1) * lh / 2;
+  lines.forEach(function (l, i) { ctx.fillText(l, cx, startY + i * lh); });
+}
+
+/* ---------- events ---------- */
+var palette = document.getElementById("palette");
+COLORS.forEach(function (c) {
+  var b = document.createElement("button");
+  b.className = "swatch"; b.style.background = c; b.title = "Đổi màu nhánh";
+  b.addEventListener("click", function () { setColor(c); });
+  palette.appendChild(b);
+});
+document.getElementById("btnAddChild").addEventListener("click", addChild);
+document.getElementById("btnAddSibling").addEventListener("click", addSibling);
+document.getElementById("btnEdit").addEventListener("click", function () { startEdit(selectedId); });
+document.getElementById("btnDeleteNode").addEventListener("click", deleteNode);
+document.getElementById("btnCollapse").addEventListener("click", toggleCollapse);
+document.getElementById("btnUndo").addEventListener("click", undo);
+document.getElementById("btnFit").addEventListener("click", fit);
+document.getElementById("btnZoomIn").addEventListener("click", function () { zoomAt(stage.clientWidth / 2, stage.clientHeight / 2, 1.2); });
+document.getElementById("btnZoomOut").addEventListener("click", function () { zoomAt(stage.clientWidth / 2, stage.clientHeight / 2, 1 / 1.2); });
+document.getElementById("btnExport").addEventListener("click", exportData);
+document.getElementById("btnPng").addEventListener("click", exportPng);
+var fileInput = document.getElementById("fileInput");
+document.getElementById("btnImport").addEventListener("click", function () { fileInput.click(); });
+fileInput.addEventListener("change", function () {
+  if (fileInput.files[0]) importData(fileInput.files[0]);
+  fileInput.value = "";
+});
+document.getElementById("mapSelect").addEventListener("change", function (e) {
+  state.activeId = e.target.value;
+  selectedId = activeMap().root.id;
+  save(); render(); fit();
+});
+document.getElementById("btnNewMap").addEventListener("click", function () {
+  var name = prompt("Tên sơ đồ mới:", "Sơ đồ " + (state.maps.length + 1));
+  if (name === null) return;
+  snapshot();
+  var m = newMap(name.trim() || "Sơ đồ mới");
+  state.maps.push(m); state.activeId = m.id; selectedId = m.root.id;
+  save(); render(); fit();
+});
+document.getElementById("btnRenameMap").addEventListener("click", function () {
+  var name = prompt("Tên sơ đồ:", activeMap().name);
+  if (name === null || !name.trim()) return;
+  snapshot(); activeMap().name = name.trim();
+  save(); render();
+});
+document.getElementById("btnDeleteMap").addEventListener("click", function () {
+  if (state.maps.length <= 1) { toast("Phải giữ lại ít nhất một sơ đồ"); return; }
+  if (!confirm('Xóa sơ đồ "' + activeMap().name + '"?')) return;
+  snapshot();
+  state.maps = state.maps.filter(function (m) { return m.id !== state.activeId; });
+  state.activeId = state.maps[0].id; selectedId = activeMap().root.id;
+  save(); render(); fit();
+});
+
+nodesDiv.addEventListener("click", function (e) {
+  var el = e.target.closest(".node");
+  if (el && editingId !== el.dataset.id) select(el.dataset.id);
+});
+nodesDiv.addEventListener("dblclick", function (e) {
+  var el = e.target.closest(".node");
+  if (el) startEdit(el.dataset.id);
+});
+document.addEventListener("keydown", function (e) {
+  if (editingId || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+  if (e.key === "Tab") { e.preventDefault(); addChild(); }
+  else if (e.key === "Enter") { e.preventDefault(); addSibling(); }
+  else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); deleteNode(); }
+  else if (e.key === "F2") { e.preventDefault(); startEdit(selectedId); }
+  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); }
+});
+
+function zoomAt(cx, cy, factor) {
+  var newScale = Math.min(2.5, Math.max(0.15, view.scale * factor));
+  var k = newScale / view.scale;
+  view.x = cx - (cx - view.x) * k;
+  view.y = cy - (cy - view.y) * k;
+  view.scale = newScale;
+  applyView();
+}
+stage.addEventListener("wheel", function (e) {
+  e.preventDefault();
+  var rect = stage.getBoundingClientRect();
+  zoomAt(e.clientX - rect.left, e.clientY - rect.top, e.deltaY < 0 ? 1.1 : 1 / 1.1);
+}, { passive: false });
+
+var pointers = new Map(), pinchDist = 0;
+stage.addEventListener("pointerdown", function (e) {
+  if (e.target.closest(".node") || editingId) return;
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  stage.classList.add("dragging");
+  stage.setPointerCapture(e.pointerId);
+});
+stage.addEventListener("pointermove", function (e) {
+  if (!pointers.has(e.pointerId)) return;
+  var prev = pointers.get(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size === 1) {
+    view.x += e.clientX - prev.x;
+    view.y += e.clientY - prev.y;
+    applyView();
+  } else if (pointers.size === 2) {
+    var pts = Array.from(pointers.values());
+    var d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    if (pinchDist > 0) {
+      var rect = stage.getBoundingClientRect();
+      zoomAt((pts[0].x + pts[1].x) / 2 - rect.left, (pts[0].y + pts[1].y) / 2 - rect.top, d / pinchDist);
+    }
+    pinchDist = d;
+  }
+});
+function endPointer(e) {
+  pointers.delete(e.pointerId);
+  if (pointers.size < 2) pinchDist = 0;
+  if (!pointers.size) stage.classList.remove("dragging");
+}
+stage.addEventListener("pointerup", endPointer);
+stage.addEventListener("pointercancel", endPointer);
+window.addEventListener("resize", function () { applyView(); });
+
+render();
+fit();
+</script>
+</body>
+</html>
