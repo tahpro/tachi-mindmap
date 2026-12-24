@@ -81,16 +81,16 @@
   <button id="btnZoomIn">+</button>
   <div class="sep"></div>
   <button id="btnExport">Xuất dữ liệu</button>
-  <button id="btnImport">Nhập dữ liệu</button>
+  <button id="btnImport" title="Nhập file JSON sao lưu, hoặc file sơ đồ EdrawMind .emmx để thêm thành sơ đồ mới">Nhập dữ liệu</button>
   <button id="btnPng">Xuất PNG</button>
-  <input type="file" id="fileInput" accept=".json,application/json" hidden>
+  <input type="file" id="fileInput" accept=".json,.emmx,application/json" hidden>
 </header>
 <div id="stage">
   <div id="world">
     <svg id="links"></svg>
     <div id="nodes"></div>
   </div>
-  <div id="hint">Bấm dấu + dưới mỗi ý để tạo nhanh ý con - Bấm nút để chọn rồi chọn màu và hình ô chữ - Nắm nút kéo thả tới vị trí tùy ý, cả nhánh đi theo - Nhấp đúp để sửa chữ - Tab: thêm nút con - Enter: thêm nút ngang - Kéo nền để di chuyển, lăn chuột để phóng to.</div>
+  <div id="hint">Bấm dấu + dưới mỗi ý để tạo nhanh ý con - Bấm nút để chọn rồi chọn màu và hình ô chữ - Nắm nút kéo thả tới vị trí tùy ý, cả nhánh đi theo - Nhấp đúp để sửa chữ - Tab: thêm nút con - Enter: thêm nút ngang - Kéo nền để di chuyển, lăn chuột để phóng to - Nhập dữ liệu nhận cả file EdrawMind .emmx, thêm thành sơ đồ mới và giữ nguyên sơ đồ cũ.</div>
 </div>
 <div id="toast"></div>
 
@@ -390,6 +390,12 @@ function validateNode(n) {
   return n.children.every(validateNode);
 }
 function importData(file) {
+  if (/\.emmx$/i.test(file.name || "")) {
+    importEmmx(file).catch(function (e) {
+      toast("Không đọc được file .emmx này, dữ liệu hiện tại giữ nguyên");
+    });
+    return;
+  }
   var reader = new FileReader();
   reader.onload = function () {
     var data;
@@ -409,6 +415,118 @@ function importData(file) {
     toast("Đã nhập dữ liệu thành công");
   };
   reader.readAsText(file);
+}
+/* ---------- import EdrawMind .emmx (thêm sơ đồ mới, giữ nguyên sơ đồ cũ) ---------- */
+function childByTag(el, tag) {
+  if (!el) return null;
+  for (var i = 0; i < el.children.length; i++) {
+    if (el.children[i].tagName === tag) return el.children[i];
+  }
+  return null;
+}
+async function readZipEntry(buffer, wantedName) {
+  var view = new DataView(buffer);
+  var bytes = new Uint8Array(buffer);
+  var eocd = -1;
+  for (var i = buffer.byteLength - 22; i >= Math.max(0, buffer.byteLength - 65557); i--) {
+    if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error("not a zip");
+  var total = view.getUint16(eocd + 10, true);
+  var offset = view.getUint32(eocd + 16, true);
+  var decoder = new TextDecoder("utf-8");
+  for (var n = 0; n < total; n++) {
+    if (view.getUint32(offset, true) !== 0x02014b50) break;
+    var method = view.getUint16(offset + 10, true);
+    var compSize = view.getUint32(offset + 20, true);
+    var nameLen = view.getUint16(offset + 28, true);
+    var extraLen = view.getUint16(offset + 30, true);
+    var commentLen = view.getUint16(offset + 32, true);
+    var localOffset = view.getUint32(offset + 42, true);
+    var name = decoder.decode(bytes.subarray(offset + 46, offset + 46 + nameLen));
+    if (name === wantedName || name.slice(-wantedName.length) === wantedName) {
+      if (view.getUint32(localOffset, true) !== 0x04034b50) throw new Error("bad local header");
+      var lNameLen = view.getUint16(localOffset + 26, true);
+      var lExtraLen = view.getUint16(localOffset + 28, true);
+      var dataStart = localOffset + 30 + lNameLen + lExtraLen;
+      var comp = bytes.subarray(dataStart, dataStart + compSize);
+      if (method === 0) return decoder.decode(comp);
+      if (method === 8) {
+        if (typeof DecompressionStream === "undefined") throw new Error("no deflate support");
+        var stream = new Blob([comp]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+        var out = await new Response(stream).arrayBuffer();
+        return decoder.decode(out);
+      }
+      throw new Error("unsupported compression " + method);
+    }
+    offset += 46 + nameLen + extraLen + commentLen;
+  }
+  throw new Error("entry not found");
+}
+async function importEmmx(file) {
+  var buffer = await file.arrayBuffer();
+  var xmlText = await readZipEntry(buffer, "page/page.xml");
+  var doc = new DOMParser().parseFromString(xmlText, "text/xml");
+  if (doc.getElementsByTagName("parsererror").length) throw new Error("bad xml");
+  var shapeEls = doc.getElementsByTagName("Shape");
+  var byId = {}, order = [];
+  for (var i = 0; i < shapeEls.length; i++) {
+    var el = shapeEls[i];
+    var type = el.getAttribute("Type") || "";
+    if (type === "MMConnector") continue;
+    var texts = [];
+    var tps = el.getElementsByTagName("tp");
+    for (var j = 0; j < tps.length; j++) {
+      var t = (tps[j].textContent || "").trim();
+      if (t) texts.push(t);
+    }
+    var superId = null;
+    var level = childByTag(el, "LevelData");
+    var superEl = childByTag(level, "Super");
+    if (superEl) superId = superEl.getAttribute("V");
+    var cy = 0;
+    var transform = childByTag(el, "Transform");
+    var cyEl = childByTag(transform, "CY");
+    if (cyEl) cy = parseFloat(cyEl.getAttribute("V")) || 0;
+    var node = newNode(texts.join(" ") || "Ý mới");
+    node.shape = type === "MainIdea" ? "ellipse" : (type === "MainTopic" ? "rounded" : "pill");
+    byId[el.getAttribute("ID")] = { node: node, superId: superId, cy: cy, type: type };
+    order.push(el.getAttribute("ID"));
+  }
+  var root = null;
+  order.forEach(function (id) {
+    var item = byId[id];
+    if (item.superId && byId[item.superId]) {
+      byId[item.superId].node.children.push(item.node);
+      item.node._cy = item.cy;
+    } else if (!root || item.type === "MainIdea") {
+      root = item.node;
+    }
+  });
+  if (!root) throw new Error("no root");
+  (function sortTree(node) {
+    node.children.sort(function (a, b) { return (a._cy || 0) - (b._cy || 0); });
+    node.children.forEach(sortTree);
+    delete node._cy;
+  })(root);
+  root.color = "#1d9e75";
+  root.children.forEach(function (child, idx) {
+    child.color = COLORS[idx % COLORS.length];
+    child.side = idx % 2 === 0 ? "right" : "left";
+  });
+  var total = countNodes(root);
+  var mapName = root.text + " - " + (file.name || "Kho").replace(/\.emmx$/i, "");
+  var duplicate = state.maps.some(function (m) {
+    return m.root && m.root.text === root.text && countNodes(m.root) === total;
+  });
+  if (duplicate && !confirm('Sơ đồ "' + root.text + '" (' + total + " nút) có vẻ đã có trong web. Vẫn thêm một bản nữa?")) return;
+  snapshot();
+  var map = { id: uid(), name: mapName, root: root, updatedAt: Date.now() };
+  state.maps.push(map);
+  state.activeId = map.id;
+  selectedId = root.id;
+  save(); render(); fit();
+  toast("Đã thêm sơ đồ " + mapName + " (" + total + " nút), các sơ đồ cũ giữ nguyên");
 }
 function exportPng() {
   layout();
